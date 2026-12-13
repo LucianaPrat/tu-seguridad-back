@@ -64,6 +64,18 @@ hlsAddress: :8888
 # it. Verified on this bench, and it settles the "codec verification" item left
 # open in docs/decisions/002-hls-live-streaming.md.
 hlsVariant: fmp4
+
+# Playback paths (pb-*) are DVR RTSP with `Scale: N`, so media flows N times
+# faster than wall-clock. The default 7 one-second segments is 7 s of media: at
+# 8x that window is gone in under a second, hls.js reloads the live playlist
+# about once a second, segments fall out from under it and it jumps to the live
+# edge — footage skipped, playback frozen. 300 segments = 5 min of media = about
+# 37 s of wall-clock slack at 8x. Live latency does not change: players sync 3
+# segments from the edge, not from the window's tail. Cost: ~300 x ~165 KB, about
+# 50 MB per active playback muxer.
+# ponytail: global knob — per-path HLS settings don't exist in MediaMTX 1.20, so
+# live paths pay it too; revisit if many concurrent viewers.
+hlsSegmentCount: 300
 hlsAllowOrigins:
   - 'http://localhost:8443'
 

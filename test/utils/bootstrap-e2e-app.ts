@@ -34,6 +34,7 @@ import { DetectPersonsResponse } from '../../src/modules/face-auth-client/detect
 import { FaceAuthClientService } from '../../src/modules/face-auth-client/face-auth-client.service';
 import {
   LiveStream,
+  PublishOptions,
   StreamPublisherPort,
 } from '../../src/modules/streaming/stream-publisher.port';
 
@@ -104,6 +105,35 @@ export class FakeDvrClientService extends DvrClientPort {
     );
   }
 
+  /** Tests set `recordings` to rehearse what the recorder holds. */
+  recordings: { start: Date; end: Date }[] = [];
+
+  searchRecordings(
+    _connection: DvrConnection,
+    _externalId: string,
+    from: Date,
+    to: Date,
+  ): Promise<Either<{ start: Date; end: Date }[]>> {
+    if (!this.reachable) {
+      return Promise.resolve(
+        buildError(ErrorCode.UPSTREAM_ERROR, 'DVR recording search failed'),
+      );
+    }
+    return Promise.resolve(
+      buildData(this.recordings.filter((r) => r.end > from && r.start < to)),
+    );
+  }
+
+  playbackUrl(
+    connection: DvrConnection,
+    externalId: string,
+    at: Date,
+  ): Either<string> {
+    return buildData(
+      `rtsp://fake/${encodeURIComponent(connection.username)}/${externalId}/playback?at=${at.toISOString()}`,
+    );
+  }
+
   linkMotionEvents(): Promise<Either<MotionLinkage>> {
     if (!this.reachable) {
       return Promise.resolve(
@@ -129,17 +159,25 @@ export class FakeDvrClientService extends DvrClientPort {
  * e2e suite free of a MediaMTX on the network.
  */
 export class FakeStreamPublisherService extends StreamPublisherPort {
-  published: { pathName: string; sourceUrl: string }[] = [];
+  published: {
+    pathName: string;
+    sourceUrl: string;
+    options?: PublishOptions;
+  }[] = [];
   unpublished: string[] = [];
   reachable = true;
 
-  publish(pathName: string, sourceUrl: string): Promise<Either<LiveStream>> {
+  publish(
+    pathName: string,
+    sourceUrl: string,
+    options?: PublishOptions,
+  ): Promise<Either<LiveStream>> {
     if (!this.reachable) {
       return Promise.resolve(
         buildError(ErrorCode.UPSTREAM_ERROR, 'Stream publish failed'),
       );
     }
-    this.published.push({ pathName, sourceUrl });
+    this.published.push({ pathName, sourceUrl, options });
     return Promise.resolve(
       buildData({
         protocol: 'hls' as const,

@@ -7,3 +7,7 @@ onlyBuiltDependencies:
   - prisma
   - protobufjs
   - unrs-resolver
+
+overrides:
+  # cross-spawn <7.1.0: critical advisory (pulled via OTel gcp detector > gaxios > rimraf)
+  cross-spawn: '^7.1.0'

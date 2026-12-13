@@ -5,7 +5,7 @@ import { InjectMetric } from '@willsoto/nestjs-prometheus';
 import { Counter } from 'prom-client';
 import { CameraStatus } from '@prisma/client';
 import axios, { AxiosError, AxiosRequestConfig, AxiosResponse } from 'axios';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { firstValueFrom } from 'rxjs';
@@ -20,7 +20,13 @@ import {
   DvrConnection,
   DvrEvent,
   MotionLinkage,
+  RecordedSegment,
 } from './dvr-client.port';
+import {
+  fromRecorderTime,
+  toRecorderCompactTime,
+  toRecorderTime,
+} from './recorder-time';
 
 /**
  * Hikvision ISAPI, verified against a DVR-208G-M1 on firmware V4.71.410.
@@ -49,6 +55,29 @@ const rtspPath = (port: string, stream: string) =>
 
 /** A BNC port number, and the only shape allowed to reach a request path. */
 const CHANNEL_PORT = /^\d{1,2}$/;
+
+const SEARCH_PATH = '/ISAPI/ContentMgmt/search';
+
+/**
+ * Recorded footage exists on the main track only (`<port>01`, measured; `02` is
+ * not recorded), whatever `DVR_RTSP_STREAM` says about the live view.
+ */
+const searchTrackId = (port: string) => `${port}${MAIN_STREAM}`;
+const playbackPath = (port: string) =>
+  `/Streaming/tracks/${port}${MAIN_STREAM}/`;
+
+/** The recorder answers blocks of ~2 h, so a day is a handful; 50 per page is plenty. */
+const SEARCH_PAGE_SIZE = 50;
+
+/** Pages are bounded so a recorder that says `MORE` forever cannot spin a request. */
+const SEARCH_MAX_PAGES = 20;
+
+/** The recorder ignores `endtime` on playback; this only bounds a well-behaved player. */
+const PLAYBACK_WINDOW_MS = 6 * 3_600_000;
+
+const MAX_SEARCH_BYTES = 2_000_000;
+
+const SEARCH_ITEM = /<searchMatchItem>[\s\S]*?<\/searchMatchItem>/g;
 
 const EVENT_STREAM_PATH = '/ISAPI/Event/notification/alertStream';
 
@@ -332,6 +361,112 @@ export class HttpDvrClientService extends DvrClientPort {
     );
   }
 
+  async searchRecordings(
+    connection: DvrConnection,
+    externalId: string,
+    from: Date,
+    to: Date,
+    timezone: string,
+  ): Promise<Either<RecordedSegment[]>> {
+    if (!CHANNEL_PORT.test(externalId)) {
+      return buildError(
+        ErrorCode.VALIDATION_ERROR,
+        'DVR channel is not a video input number',
+      );
+    }
+
+    const segments: RecordedSegment[] = [];
+    // Items the recorder listed, valid or not: that is what its offset counts.
+    let position = 0;
+    try {
+      for (let page = 0; page < SEARCH_MAX_PAGES; page += 1) {
+        const response = await this.request<string>(
+          connection,
+          'post',
+          SEARCH_PATH,
+          {
+            responseType: 'text',
+            timeout: this.configService.get<number>(EnvNames.DVR_TIMEOUT_MS),
+            maxContentLength: MAX_SEARCH_BYTES,
+            headers: { 'Content-Type': 'application/xml' },
+            data: searchBody(
+              externalId,
+              toRecorderTime(from, timezone),
+              toRecorderTime(to, timezone),
+              position,
+            ),
+          },
+        );
+
+        const items = [...response.data.matchAll(SEARCH_ITEM)].map(
+          ([item]) => item,
+        );
+        position += items.length;
+        for (const item of items) {
+          const start = fromRecorderTime(
+            tagText(item, 'startTime') ?? '',
+            timezone,
+          );
+          const end = fromRecorderTime(
+            tagText(item, 'endTime') ?? '',
+            timezone,
+          );
+          if (start && end && end > start) {
+            segments.push({ start, end });
+          }
+        }
+        // An empty page that still says MORE would repeat forever.
+        if (
+          tagText(response.data, 'responseStatusStrg') !== 'MORE' ||
+          items.length === 0
+        ) {
+          break;
+        }
+      }
+      return buildData(segments);
+    } catch (error) {
+      return this.mapError(error, 'DVR recording search');
+    }
+  }
+
+  playbackUrl(
+    connection: DvrConnection,
+    externalId: string,
+    at: Date,
+    timezone: string,
+  ): Either<string> {
+    if (!CHANNEL_PORT.test(externalId)) {
+      return buildError(
+        ErrorCode.VALIDATION_ERROR,
+        'DVR channel is not a video input number',
+      );
+    }
+
+    let host: string;
+    try {
+      host = new URL(connection.url).hostname;
+    } catch {
+      return buildError(
+        ErrorCode.VALIDATION_ERROR,
+        'DVR base URL cannot be parsed',
+      );
+    }
+
+    const port = this.configService.get<number>(EnvNames.DVR_RTSP_PORT);
+    const user = encodeURIComponent(connection.username);
+    const secret = encodeURIComponent(connection.password);
+    const start = toRecorderCompactTime(at, timezone);
+    const end = toRecorderCompactTime(
+      new Date(at.getTime() + PLAYBACK_WINDOW_MS),
+      timezone,
+    );
+
+    return buildData(
+      `rtsp://${user}:${secret}@${host}:${port}${playbackPath(externalId)}` +
+        `?starttime=${start}&endtime=${end}`,
+    );
+  }
+
   async linkMotionEvents(
     connection: DvrConnection,
     externalId: string,
@@ -486,7 +621,7 @@ export class HttpDvrClientService extends DvrClientPort {
    */
   private async request<T>(
     connection: DvrConnection,
-    method: 'get' | 'put',
+    method: 'get' | 'put' | 'post',
     path: string,
     overrides: AxiosRequestConfig,
   ): Promise<AxiosResponse<T>> {
@@ -708,6 +843,28 @@ function classifyAlert(document: string): DvrEvent {
     return { kind: 'motion', externalId: channelId };
   }
   return { kind: 'keepalive' };
+}
+
+/**
+ * `searchResultPostion` is the device's own misspelling and the correct one is
+ * refused. The `recordType` metadata descriptor is what the recorder expects
+ * and filters nothing we care about.
+ */
+function searchBody(
+  port: string,
+  from: string,
+  to: string,
+  position: number,
+): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<CMSearchDescription><searchID>{${randomUUID().toUpperCase()}}</searchID>
+<trackIDList><trackID>${searchTrackId(port)}</trackID></trackIDList>
+<timeSpanList><timeSpan>
+<startTime>${from}</startTime><endTime>${to}</endTime>
+</timeSpan></timeSpanList>
+<maxResults>${SEARCH_PAGE_SIZE}</maxResults><searchResultPostion>${position}</searchResultPostion>
+<metadataList><metadataDescriptor>//recordType.meta.std-cgi.com</metadataDescriptor></metadataList>
+</CMSearchDescription>`;
 }
 
 const ENTITIES: Record<string, string> = {

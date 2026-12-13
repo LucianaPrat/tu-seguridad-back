@@ -37,6 +37,13 @@ export type CreateAlertEventInput = Omit<
   'spaceId'
 >;
 
+/** What the recordings timeline needs of an event: where to put the marker and how to colour it. */
+export interface AlertEventMarker {
+  id: string;
+  alertType: AlertType;
+  detectedAt: Date;
+}
+
 @Injectable()
 export class AlertEventAccessorService {
   constructor(private readonly prisma: PrismaService) {}
@@ -124,6 +131,25 @@ export class AlertEventAccessorService {
       orderBy: [{ detectedAt: 'desc' }, { id: 'desc' }],
       take: query.take,
       include: { deliveries: { select: { channel: true } } },
+    });
+  }
+
+  /**
+   * One camera's events in `[from, to)`, oldest first, for the recordings
+   * timeline. `detectedAt` is when the event happened (`createdAt` is when the
+   * row was written, which lags a retried delivery). Unpaged: a camera's alerts
+   * in one day are a handful, and the timeline needs all of them.
+   */
+  listMarkers(
+    spaceId: string,
+    cameraId: string,
+    from: Date,
+    to: Date,
+  ): Promise<AlertEventMarker[]> {
+    return this.prisma.alertEvent.findMany({
+      where: { spaceId, cameraId, detectedAt: { gte: from, lt: to } },
+      orderBy: [{ detectedAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, alertType: true, detectedAt: true },
     });
   }
 }

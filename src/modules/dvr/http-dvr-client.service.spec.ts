@@ -579,6 +579,195 @@ describe('HttpDvrClientService', () => {
     });
   });
 
+  describe('searchRecordings', () => {
+    const FROM = new Date('2026-12-12T13:00:00Z'); // 10:00 recorder-local
+    const TO = new Date('2026-12-12T16:00:00Z'); // 13:00 recorder-local
+    const TZ = 'America/Montevideo';
+
+    const item = (start: string, end: string) => `<searchMatchItem>
+<sourceID>{00000000-0000-0000-0000-000000000001}</sourceID><trackID>301</trackID>
+<timeSpan><startTime>${start}</startTime><endTime>${end}</endTime></timeSpan>
+<mediaSegmentDescriptor><contentType>video</contentType><codecType>H.264-BP</codecType>
+<playbackURI>rtsp://192.168.1.250/Streaming/tracks/301/?starttime=${start}&amp;endtime=${end}</playbackURI>
+</mediaSegmentDescriptor></searchMatchItem>`;
+
+    const page = (status: 'MORE' | 'OK', ...items: string[]) =>
+      `<?xml version="1.0" encoding="UTF-8" ?>
+<CMSearchResult version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<searchID>{X}</searchID><responseStatus>true</responseStatus>
+<responseStatusStrg>${status}</responseStatusStrg><numOfMatches>${items.length}</numOfMatches>
+<matchList>${items.join('')}</matchList></CMSearchResult>`;
+
+    it('posts the device-spelled body for the main track in recorder-local time', async () => {
+      respondAfterChallenge(page('OK'));
+
+      await client.searchRecordings(connection, '3', FROM, TO, TZ);
+
+      const call = calls()[1];
+      expect(call.method).toBe('post');
+      expect(call.url).toBe('http://192.168.1.250/ISAPI/ContentMgmt/search');
+      const body = call.data as string;
+      expect(body).toContain('<trackID>301</trackID>');
+      expect(body).toContain('<startTime>2026-12-12T10:00:00Z</startTime>');
+      expect(body).toContain('<endTime>2026-12-12T13:00:00Z</endTime>');
+      expect(body).toContain('<maxResults>50</maxResults>');
+      expect(body).toContain('<searchResultPostion>0</searchResultPostion>');
+      expect(authField(1, 'uri')).toBe('/ISAPI/ContentMgmt/search');
+    });
+
+    it('reads the answer Z as recorder-local time', async () => {
+      respondAfterChallenge(
+        page('OK', item('2026-12-12T10:50:00Z', '2026-12-12T12:50:00Z')),
+      );
+
+      const result = await client.searchRecordings(
+        connection,
+        '3',
+        FROM,
+        TO,
+        TZ,
+      );
+
+      expect(result).toEqual({
+        ok: true,
+        data: [
+          {
+            start: new Date('2026-12-12T13:50:00Z'),
+            end: new Date('2026-12-12T15:50:00Z'),
+          },
+        ],
+      });
+    });
+
+    it('follows MORE by advancing the position', async () => {
+      httpService.request
+        .mockReturnValueOnce(digestChallenge())
+        .mockReturnValueOnce(
+          axiosResponse(
+            page(
+              'MORE',
+              item('2026-12-12T10:00:00Z', '2026-12-12T11:00:00Z'),
+              item('2026-12-12T11:00:00Z', '2026-12-12T12:00:00Z'),
+            ),
+          ),
+        )
+        .mockReturnValueOnce(
+          axiosResponse(
+            page('OK', item('2026-12-12T12:00:00Z', '2026-12-12T12:30:00Z')),
+          ),
+        );
+
+      const result = await client.searchRecordings(
+        connection,
+        '3',
+        FROM,
+        TO,
+        TZ,
+      );
+
+      expect(result.ok && result.data).toHaveLength(3);
+      expect(calls()[1].data).toContain(
+        '<searchResultPostion>0</searchResultPostion>',
+      );
+      expect(calls()[2].data).toContain(
+        '<searchResultPostion>2</searchResultPostion>',
+      );
+    });
+
+    it('stops on a MORE page that carries no items', async () => {
+      respondAfterChallenge(page('MORE'));
+
+      const result = await client.searchRecordings(
+        connection,
+        '3',
+        FROM,
+        TO,
+        TZ,
+      );
+
+      expect(result).toEqual({ ok: true, data: [] });
+      expect(httpService.request).toHaveBeenCalledTimes(2);
+    });
+
+    it('answers an empty list when nothing matches', async () => {
+      respondAfterChallenge(page('OK'));
+
+      const result = await client.searchRecordings(
+        connection,
+        '3',
+        FROM,
+        TO,
+        TZ,
+      );
+
+      expect(result).toEqual({ ok: true, data: [] });
+    });
+
+    it('refuses a channel identifier that is not a video input number', async () => {
+      const result = await client.searchRecordings(
+        connection,
+        '3/../x',
+        FROM,
+        TO,
+        TZ,
+      );
+
+      expect(httpService.request).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        ok: false,
+        code: ErrorCode.VALIDATION_ERROR,
+      });
+    });
+  });
+
+  describe('playbackUrl', () => {
+    const AT = new Date('2026-12-12T13:50:00Z');
+
+    it('builds the main-track url in recorder-local time with a 6 h window', () => {
+      envValues[EnvNames.DVR_RTSP_STREAM] = 'sub'; // must not matter
+
+      expect(
+        client.playbackUrl(connection, '3', AT, 'America/Montevideo'),
+      ).toEqual({
+        ok: true,
+        data:
+          'rtsp://admin:dvr-password@192.168.1.250:554/Streaming/tracks/301/' +
+          '?starttime=20261212T105000Z&endtime=20261212T165000Z',
+      });
+    });
+
+    it('encodes credentials and honours the RTSP port', () => {
+      envValues[EnvNames.DVR_RTSP_PORT] = 10554;
+
+      const result = client.playbackUrl(
+        { url: 'http://dvr.local', username: 'ad min', password: 'p@ss/w:rd' },
+        '4',
+        AT,
+        'America/Montevideo',
+      );
+
+      expect(result).toMatchObject({
+        data: expect.stringContaining(
+          'rtsp://ad%20min:p%40ss%2Fw%3Ard@dvr.local:10554/Streaming/tracks/401/',
+        ) as string,
+      });
+    });
+
+    it('refuses a bad channel and an unparsable base url', () => {
+      expect(
+        client.playbackUrl(connection, '4/..', AT, 'America/Montevideo'),
+      ).toMatchObject({ ok: false, code: ErrorCode.VALIDATION_ERROR });
+      expect(
+        client.playbackUrl(
+          { ...connection, url: 'not a url' },
+          '3',
+          AT,
+          'America/Montevideo',
+        ),
+      ).toMatchObject({ ok: false, code: ErrorCode.VALIDATION_ERROR });
+    });
+  });
+
   describe('linkMotionEvents', () => {
     /** Regression test: HA2 must sign the verb actually sent, not a hardcoded GET. */
     it('signs PUT: in HA2, not GET:', async () => {

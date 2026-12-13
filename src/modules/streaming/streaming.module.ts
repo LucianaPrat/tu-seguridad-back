@@ -2,6 +2,9 @@ import { HttpModule } from '@nestjs/axios';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { DvrModule } from '../dvr/dvr.module';
+import { PlaybackController } from './playback.controller';
+import { PlaybackService } from './playback.service';
+import { RecordingsService } from './recordings.service';
 import { LiveStreamService } from './live-stream.service';
 import { MediaMtxStreamPublisherService } from './mediamtx-stream-publisher.service';
 import { StreamPublisherPort } from './stream-publisher.port';
@@ -20,11 +23,13 @@ import { StreamingController } from './streaming.controller';
  */
 @Module({
   imports: [HttpModule, AuthModule, DvrModule],
-  controllers: [StreamingController],
+  controllers: [StreamingController, PlaybackController],
   providers: [
     LiveStreamService,
+    PlaybackService,
+    RecordingsService,
     { provide: StreamPublisherPort, useClass: MediaMtxStreamPublisherService },
   ],
-  exports: [LiveStreamService],
+  exports: [LiveStreamService, PlaybackService, RecordingsService],
 })
 export class StreamingModule {}

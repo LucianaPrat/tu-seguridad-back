@@ -336,6 +336,265 @@ describe('DVR, cameras and snapshots (e2e)', () => {
     expect(refreshed.status).toBe('offline');
   });
 
+  describe('recordings and playback', () => {
+    interface RecordingsBody {
+      timezone: string;
+      segments: { start: string; end: string }[];
+      markers: { eventId: string; at: string; level: string }[];
+    }
+    interface PlaybackBody {
+      sessionId: string;
+      protocol: string;
+      url: string;
+      startedAt: string;
+      scale: number;
+    }
+
+    // The configured recorder zone is Buenos Aires, UTC-3: local 10:00-12:00
+    // on 2026-12-12 is 13:00-15:00Z.
+    const DAY = '2026-12-12';
+    const SEGMENT = {
+      start: new Date('2026-12-12T13:00:00Z'),
+      end: new Date('2026-12-12T15:00:00Z'),
+    };
+
+    async function firstCamera() {
+      await configureDvr();
+      const [camera] = await listCameras();
+      ctx.fakeDvrClient.recordings = [SEGMENT];
+      return camera;
+    }
+
+    function startPlayback(
+      cameraId: string,
+      body: Record<string, unknown>,
+      bearer = token,
+    ) {
+      return request(ctx.httpServer)
+        .post(`/api/v1/cameras/${cameraId}/playback`)
+        .set(auth(bearer))
+        .send(body);
+    }
+
+    function authorize(path: string, bearer = token) {
+      return request(ctx.httpServer)
+        .post('/api/v1/streaming/authorize')
+        .send({ action: 'read', path, protocol: 'hls', token: bearer });
+    }
+
+    beforeEach(() => {
+      ctx.fakeDvrClient.recordings = [];
+      ctx.fakeStreamPublisher.unpublished = [];
+    });
+
+    it('lists the day segments and this space markers', async () => {
+      const camera = await firstCamera();
+      await ctx.prisma.alertEvent.create({
+        data: {
+          spaceId: admin.spaceId,
+          cameraId: camera.id,
+          cameraLabelSnapshot: camera.name,
+          alertType: 'suspicious',
+          detectedAt: new Date('2026-12-12T14:00:00Z'),
+        },
+      });
+      await ctx.prisma.alertEvent.create({
+        data: {
+          spaceId: admin.spaceId,
+          cameraId: camera.id,
+          cameraLabelSnapshot: camera.name,
+          alertType: 'intruder',
+          detectedAt: new Date('2026-12-13T14:00:00Z'), // another day
+        },
+      });
+
+      const res = await request(ctx.httpServer)
+        .get(`/api/v1/cameras/${camera.id}/recordings?day=${DAY}`)
+        .set(auth());
+
+      expect(res.status).toBe(200);
+      const body = typedBody<RecordingsBody>(res);
+      expect(body.timezone).toBe('America/Argentina/Buenos_Aires');
+      expect(body.segments).toEqual([
+        {
+          start: SEGMENT.start.toISOString(),
+          end: SEGMENT.end.toISOString(),
+        },
+      ]);
+      expect(body.markers).toEqual([
+        expect.objectContaining({
+          at: '2026-12-12T14:00:00.000Z',
+          level: 'suspicious',
+        }),
+      ]);
+    });
+
+    it('rejects a malformed day', async () => {
+      const camera = await firstCamera();
+
+      const res = await request(ctx.httpServer)
+        .get(`/api/v1/cameras/${camera.id}/recordings?day=12-12-2026`)
+        .set(auth());
+
+      expect(res.status).toBe(400);
+    });
+
+    it('answers 404 for a camera in another space', async () => {
+      const camera = await firstCamera();
+      const other = await seedTenant(
+        ctx.prisma,
+        'recordings-thief@example.com',
+        'Other space',
+      );
+      const otherToken = await loginAs(
+        ctx.httpServer,
+        other.email,
+        other.password,
+      );
+
+      const res = await request(ctx.httpServer)
+        .get(`/api/v1/cameras/${camera.id}/recordings?day=${DAY}`)
+        .set(auth(otherToken));
+
+      expect(res.status).toBe(404);
+    });
+
+    it('reports a recorder that does not answer', async () => {
+      const camera = await firstCamera();
+      ctx.fakeDvrClient.reachable = false;
+
+      const res = await request(ctx.httpServer)
+        .get(`/api/v1/cameras/${camera.id}/recordings?day=${DAY}`)
+        .set(auth());
+
+      expect(res.status).toBe(502);
+    });
+
+    it('opens a playback session, which only its owner can read and then stop', async () => {
+      const camera = await firstCamera();
+
+      const res = await startPlayback(camera.id, {
+        at: '2026-12-12T14:00:00Z',
+        scale: 4,
+      });
+
+      expect(res.status).toBe(201);
+      const body = typedBody<PlaybackBody>(res);
+      expect(body).toMatchObject({
+        protocol: 'hls',
+        startedAt: '2026-12-12T14:00:00.000Z',
+        scale: 4,
+      });
+      expect(body.url).toContain(`pb-${body.sessionId}`);
+      expect(ctx.fakeStreamPublisher.published[0]).toMatchObject({
+        pathName: `pb-${body.sessionId}`,
+        options: { rtspScale: 4, rtspTransport: 'tcp' },
+      });
+
+      expect((await authorize(`pb-${body.sessionId}`)).status).toBe(200);
+
+      const other = await seedTenant(
+        ctx.prisma,
+        'playback-thief@example.com',
+        'Other space',
+      );
+      const otherToken = await loginAs(
+        ctx.httpServer,
+        other.email,
+        other.password,
+      );
+      expect((await authorize(`pb-${body.sessionId}`, otherToken)).status).toBe(
+        403,
+      );
+      // A foreign delete is a silent no-op.
+      const foreign = await request(ctx.httpServer)
+        .delete(`/api/v1/playback/${body.sessionId}`)
+        .set(auth(otherToken));
+      expect(foreign.status).toBe(204);
+      expect(ctx.fakeStreamPublisher.unpublished).toEqual([]);
+
+      const stopped = await request(ctx.httpServer)
+        .delete(`/api/v1/playback/${body.sessionId}`)
+        .set(auth());
+      expect(stopped.status).toBe(204);
+      expect(ctx.fakeStreamPublisher.unpublished).toEqual([
+        `pb-${body.sessionId}`,
+      ]);
+      expect((await authorize(`pb-${body.sessionId}`)).status).toBe(403);
+
+      // Idempotent.
+      const again = await request(ctx.httpServer)
+        .delete(`/api/v1/playback/${body.sessionId}`)
+        .set(auth());
+      expect(again.status).toBe(204);
+    });
+
+    it('ends the previous session when a new one starts', async () => {
+      const camera = await firstCamera();
+      const first = typedBody<PlaybackBody>(
+        await startPlayback(camera.id, {
+          at: '2026-12-12T14:00:00Z',
+          scale: 1,
+        }),
+      );
+
+      await startPlayback(camera.id, { at: '2026-12-12T14:30:00Z', scale: 2 });
+
+      expect(ctx.fakeStreamPublisher.unpublished).toEqual([
+        `pb-${first.sessionId}`,
+      ]);
+    });
+
+    it('answers 404 NO_RECORDING for a time with no footage', async () => {
+      const camera = await firstCamera();
+
+      const res = await startPlayback(camera.id, {
+        at: '2026-12-12T20:00:00Z',
+        scale: 1,
+      });
+
+      expect(res.status).toBe(404);
+      expect(typedBody<ErrorBody>(res).code).toBe('NO_RECORDING');
+      expect(ctx.fakeStreamPublisher.published).toEqual([]);
+    });
+
+    it('rejects a scale outside 1, 2, 3, 4, 8, 16 and an offset-less time', async () => {
+      const camera = await firstCamera();
+
+      expect(
+        (
+          await startPlayback(camera.id, {
+            at: '2026-12-12T14:00:00Z',
+            scale: 5,
+          })
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await startPlayback(camera.id, {
+            at: '2026-12-12T14:00:00',
+            scale: 1,
+          })
+        ).status,
+      ).toBe(400);
+    });
+
+    it('refuses a disabled camera', async () => {
+      const camera = await firstCamera();
+      await request(ctx.httpServer)
+        .put(`/api/v1/cameras/${camera.id}`)
+        .set(auth())
+        .send({ isEnabled: false, alertType: 'intruder' });
+
+      const res = await startPlayback(camera.id, {
+        at: '2026-12-12T14:00:00Z',
+        scale: 1,
+      });
+
+      expect(res.status).toBe(409);
+    });
+  });
+
   describe('live streaming', () => {
     interface LiveStreamBody {
       protocol: string;
