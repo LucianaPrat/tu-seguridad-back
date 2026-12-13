@@ -27,6 +27,11 @@ authHTTPExclude:
 hls: yes
 hlsAddress: 127.0.0.1:8888
 hlsVariant: fmp4
+# Recordings playback at 8x/16x outruns the default 7-segment window and hls.js
+# jumps to the live edge. 300 segments keep ~37 s of wall-clock slack at 8x.
+# Rationale in docker/mediamtx.yml. Not shipped by the deploy hooks: copy this
+# file to the EC2 and restart MediaMTX by hand.
+hlsSegmentCount: 300
 hlsAllowOrigins:
   - 'https://paulina.frascarelli.com.uy'
 
