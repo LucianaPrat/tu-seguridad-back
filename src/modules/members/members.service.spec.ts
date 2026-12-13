@@ -53,6 +53,7 @@ describe('MembersService', () => {
   let invitationAccessor: { findPendingBySpaceAndEmail: jest.Mock };
   let passwordHash: { hash: jest.Mock };
   let authTokenAccessor: { revokeAllByUserAndPurpose: jest.Mock };
+  let activityAccessor: { lastAccess: jest.Mock };
   let service: MembersService;
 
   beforeEach(() => {
@@ -68,6 +69,7 @@ describe('MembersService', () => {
       countByUser: jest.fn().mockResolvedValue(1),
     };
     authTokenAccessor = { revokeAllByUserAndPurpose: jest.fn() };
+    activityAccessor = { lastAccess: jest.fn().mockResolvedValue([]) };
     cameraAccessor = { findAll: jest.fn() };
     userAccessor = { findByEmail: jest.fn(), findById: jest.fn() };
     invitationAccessor = { findPendingBySpaceAndEmail: jest.fn() };
@@ -79,6 +81,7 @@ describe('MembersService', () => {
       invitationAccessor as never,
       passwordHash as never,
       authTokenAccessor as never,
+      activityAccessor as never,
     );
   });
 
@@ -247,6 +250,7 @@ describe('MembersService', () => {
         avatarUrl: null,
         isActive: true,
         lastLoginAt: null,
+        lastAccessAt: null,
         profileCompleted: true,
         profileEditable: true,
         receiveAlerts: true,
@@ -255,6 +259,23 @@ describe('MembersService', () => {
         cameraIds: [],
       });
     }
+  });
+
+  it('takes lastAccessAt from activity, not from lastLoginAt', async () => {
+    const at = new Date('2026-12-01T10:00:00Z');
+    spaceMemberAccessor.listBySpace.mockResolvedValue([
+      buildMember({ id: 1, lastLoginAt: new Date('2025-11-24T22:04:00Z') }),
+      buildMember({ id: 2 }),
+    ]);
+    activityAccessor.lastAccess.mockResolvedValue([{ userId: 1, at }]);
+
+    const result = await service.findAll(spaceId, true);
+
+    expect(activityAccessor.lastAccess).toHaveBeenCalledWith([1, 2]);
+    expect(result.ok && result.data.items.map((i) => i.lastAccessAt)).toEqual([
+      at,
+      null,
+    ]);
   });
 
   it('omits menuAccess and cameraIds but keeps role for a non-admin caller', async () => {

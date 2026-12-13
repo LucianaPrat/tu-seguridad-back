@@ -40,6 +40,15 @@ export class MemberDto {
   })
   lastLoginAt!: Date | null;
 
+  @ApiPropertyOptional({
+    type: Date,
+    nullable: true,
+    description:
+      'Latest authenticated request (any space), same source as the activity ' +
+      "stats' lastAccess. Only on the list endpoint; null when never used.",
+  })
+  lastAccessAt?: Date | null;
+
   @ApiProperty({
     description:
       'The per-member alert opt-in the channels screen toggles: false means the ' +
