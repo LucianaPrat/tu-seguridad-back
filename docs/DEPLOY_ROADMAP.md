@@ -133,15 +133,19 @@ Detail in [section 2](#2-conflicts-with-face-api-on-the-shared-host).
 - [ ] Measure the site's uplink under load.
 - [ ] SMTP on 587/465. Turn `MAIL_ENABLED=true` and send a test alert.
 
-### Phase 6: Live view (deferred, not in v1)
+### Phase 6: Live view (done, applied by hand on the EC2)
 
-- [ ] MediaMTX on the EC2. Control API on loopback, `authHTTPAddress` pointing to `:3001`.
-- [ ] Turn on the F680 rule `HiLookRTSP` (WAN 18554) **with the source pinned to
+- [x] MediaMTX on the EC2. Control API on loopback, `authHTTPAddress` pointing to `:3001`.
+- [x] Turn on the F680 rule `HiLookRTSP` (WAN 18554) **with the source pinned to
       `52.86.65.164`** first. Then set `DVR_RTSP_PORT=18554`.
-- [ ] HLS behind nginx with TLS. `hlsAllowOrigins` = the front-end origin.
-- [ ] `MEDIAMTX_ENABLED=true`. Check bandwidth with one viewer.
-- [ ] GitHub var `PLAYBACK_SCALE_BUDGET=5`. Recordings playback at Nx pulls ~N × 1–1.5 Mbit/s
+- [x] HLS behind nginx with TLS. `hlsAllowOrigins` = the front-end origin.
+- [x] `MEDIAMTX_ENABLED=true`. Check bandwidth with one viewer.
+- [x] GitHub var `PLAYBACK_SCALE_BUDGET=5`. Recordings playback at Nx pulls ~N × 1–1.5 Mbit/s
       through the home uplink (~6–8 Mbit/s to us-east-1); the default 16 fits the LAN only.
+- [x] `DVR_RTSP_PORT` and `MEDIAMTX_*` forwarded by `deploy.yml` (before, they were only in a
+      hand-edited `.env` that each deploy overwrote).
+- [ ] Copy `deploy/mediamtx.yml` to the EC2 and restart MediaMTX after a change: no deploy hook
+      ships it (`hlsSegmentCount: 300` is needed for 8x/16x playback).
 
 ### Phase 7: Scheduled jobs and operations
 
