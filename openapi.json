@@ -9523,6 +9523,12 @@
             "nullable": true,
             "description": "Null until the member's first login"
           },
+          "lastAccessAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Latest authenticated request (any space), same source as the activity stats' lastAccess. Only on the list endpoint; null when never used."
+          },
           "receiveAlerts": {
             "type": "boolean",
             "description": "The per-member alert opt-in the channels screen toggles: false means the member stays in the space but no alert delivery is planned for them."
