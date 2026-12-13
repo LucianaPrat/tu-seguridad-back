@@ -9,6 +9,7 @@ import { AuthTokenAccessorService } from '../../data/accessors/auth-token.access
 import { CameraAccessorService } from '../../data/accessors/camera.accessor';
 import { SpaceMemberAccessorService } from '../../data/accessors/space-member.accessor';
 import { InvitationAccessorService } from '../../data/accessors/invitation.accessor';
+import { MemberActivityAccessorService } from '../../data/accessors/member-activity.accessor';
 import { UserAccessorService } from '../../data/accessors/user.accessor';
 import { CreateMemberDto } from './dto/create-member.dto';
 import { MemberDto } from './dto/member.dto';
@@ -31,6 +32,7 @@ export class MembersService {
     private readonly invitationAccessor: InvitationAccessorService,
     private readonly passwordHash: PasswordHashService,
     private readonly authTokenAccessor: AuthTokenAccessorService,
+    private readonly activityAccessor: MemberActivityAccessorService,
   ) {}
 
   /**
@@ -141,7 +143,16 @@ export class MembersService {
     withPermissions: boolean,
   ): Promise<Either<MemberListDto>> {
     const members = await this.spaceMemberAccessor.listBySpace(spaceId);
-    const items = members.map((m) => toMemberDto(m, withPermissions));
+    // Same source as the stats page's "last access", so both screens agree.
+    const lastAccess = new Map(
+      (
+        await this.activityAccessor.lastAccess(members.map((m) => m.user.id))
+      ).map((r) => [r.userId, r.at]),
+    );
+    const items = members.map((m) => ({
+      ...toMemberDto(m, withPermissions),
+      lastAccessAt: lastAccess.get(m.user.id) ?? null,
+    }));
     return buildData({ items, total: items.length });
   }
 
