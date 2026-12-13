@@ -43,6 +43,12 @@ export type MotionLinkage = 'linked' | 'alreadyLinked';
 export type DvrEvent =
   { kind: 'motion'; externalId: string } | { kind: 'keepalive' };
 
+/** One block the recorder holds footage for, as real instants (already de-localised). */
+export interface RecordedSegment {
+  start: Date;
+  end: Date;
+}
+
 /**
  * The seam between the product and whatever recorder a space actually owns.
  *
@@ -149,4 +155,39 @@ export abstract class DvrClientPort {
     connection: DvrConnection,
     signal: AbortSignal,
   ): Promise<Either<AsyncIterable<DvrEvent>>>;
+
+  /**
+   * The blocks of recorded footage on one channel overlapping `[from, to]`, in
+   * the order the recorder lists them (not merged, not clipped).
+   *
+   * `timezone` is the recorder's, and it is on the signature because the
+   * recorder's clock is the one thing that cannot be ignored: it prints and
+   * accepts recorder-local wall time with a `Z` suffix, so both the request and
+   * every answer go through that zone. The caller never sees the fiction.
+   *
+   * Pages through the recorder's answer internally; one call is the whole
+   * result. An empty array is a valid answer (nothing recorded), not a failure.
+   */
+  abstract searchRecordings(
+    connection: DvrConnection,
+    externalId: string,
+    from: Date,
+    to: Date,
+    timezone: string,
+  ): Promise<Either<RecordedSegment[]>>;
+
+  /**
+   * The RTSP URL that plays one channel's recorded main track from `at`,
+   * credentials included. Same contract as `streamUrl`: pure string building,
+   * `Either` only because the stored channel is external input.
+   *
+   * The recorder ignores `endtime` (measured), so it is only a courtesy upper
+   * bound; the stream keeps running past it until the path is removed.
+   */
+  abstract playbackUrl(
+    connection: DvrConnection,
+    externalId: string,
+    at: Date,
+    timezone: string,
+  ): Either<string>;
 }

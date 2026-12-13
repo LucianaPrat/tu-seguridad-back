@@ -20,6 +20,7 @@ import {
   StreamAuthorizationDto,
   StreamAuthorizationResultDto,
 } from './dto/stream-authorization.dto';
+import { PlaybackService, PLAYBACK_PATH_PREFIX } from './playback.service';
 import { StreamPublisherPort } from './stream-publisher.port';
 
 /** The only action a reader is ever granted. */
@@ -59,6 +60,7 @@ export class LiveStreamService {
     private readonly configService: ConfigService,
     private readonly spaceMemberAccessor: SpaceMemberAccessorService,
     private readonly memberActivityAccessor: MemberActivityAccessorService,
+    private readonly playbackService: PlaybackService,
   ) {}
 
   /** `(space, path)` to the moment the pair was last authorized. */
@@ -218,24 +220,41 @@ export class LiveStreamService {
       );
     }
 
+    // A playback path names a session, not a camera. The session carries the
+    // camera, and everything below runs against that camera exactly as it does
+    // for a live path. The token's space and the session's must agree, and so
+    // must the user: a session is its creator's, and a path is not a bearer
+    // secret.
+    let cameraId = request.path;
+    if (request.path.startsWith(PLAYBACK_PATH_PREFIX)) {
+      const session = this.playbackService.resolve(request.path);
+      if (!session || session.spaceId !== spaceId || session.userId !== sub) {
+        return buildError(
+          ErrorCode.FORBIDDEN,
+          'No such playback session for this caller',
+        );
+      }
+      cameraId = session.cameraId;
+    }
+
     if (
       !canSeeCamera(
         { role: member.role, ...toMemberPermissions(member) },
-        request.path,
+        cameraId,
       )
     ) {
       return buildError(ErrorCode.FORBIDDEN, CAMERA_FORBIDDEN_MESSAGE);
     }
 
     // Before the memo: the memo is per space and path, not per viewer.
-    this.recordWatch(spaceId, sub, request.path);
+    this.recordWatch(spaceId, sub, cameraId);
 
     const memoKey = `${spaceId}\u0000${request.path}`;
     if (this.wasRecentlyAuthorized(memoKey)) {
       return buildData({ authorized: true });
     }
 
-    const camera = await this.cameraAccessor.findById(spaceId, request.path);
+    const camera = await this.cameraAccessor.findById(spaceId, cameraId);
     if (!camera) {
       return buildError(ErrorCode.NOT_FOUND, 'No such camera in this space');
     }

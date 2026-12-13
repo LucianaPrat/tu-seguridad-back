@@ -9,6 +9,7 @@ import {
   ParseFilePipeBuilder,
   Post,
   Put,
+  Query,
   UploadedFile,
   UseFilters,
   UseGuards,
@@ -38,7 +39,17 @@ import { CameraAccessGuard } from '../../cross/guards/camera-access.guard';
 import { AnalysisResult } from '../pipeline/analysis-result';
 import { SnapshotDto } from '../snapshots/dto/snapshot.dto';
 import { LiveStreamDto } from '../streaming/dto/live-stream.dto';
+import {
+  CreatePlaybackDto,
+  PlaybackSessionDto,
+} from '../streaming/dto/playback.dto';
+import {
+  RecordingsDto,
+  RecordingsQueryDto,
+} from '../streaming/dto/recordings.dto';
 import { LiveStreamService } from '../streaming/live-stream.service';
+import { PlaybackService } from '../streaming/playback.service';
+import { RecordingsService } from '../streaming/recordings.service';
 import { CameraPipelineStatus } from './camera-status.registry';
 import { CamerasService } from './cameras.service';
 import { CameraDto } from './dto/camera.dto';
@@ -50,6 +61,8 @@ export class CamerasController {
   constructor(
     private readonly camerasService: CamerasService,
     private readonly liveStreamService: LiveStreamService,
+    private readonly recordingsService: RecordingsService,
+    private readonly playbackService: PlaybackService,
   ) {}
 
   @Get()
@@ -232,6 +245,100 @@ export class CamerasController {
     @Param('id') id: string,
   ): Promise<Either<LiveStreamDto>> {
     return this.liveStreamService.start(user.spaceId, id);
+  }
+
+  @UseGuards(CameraAccessGuard)
+  @Get(':id/recordings')
+  @ApiOperation({
+    summary: 'List the recorded footage of a camera for one day',
+    description:
+      'What the recorder holds for the camera on `day`, as merged segments clipped ' +
+      'to the day, plus this space alerts for the camera on that day as markers. ' +
+      '`day` is a calendar day in the recorder time zone (`Dvr.timezone`, echoed as ' +
+      '`timezone`), and every instant in the answer is UTC. Recorded footage is the ' +
+      'recorder main track only.',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'Camera id. Resolved inside the caller space only.',
+  })
+  @ApiOkResponse({
+    type: RecordingsDto,
+    description: 'Segments and alert markers of the day.',
+  })
+  @ApiFailures({
+    [ErrorCode.UNAUTHORIZED]: 'Missing or invalid bearer token.',
+    [ErrorCode.FORBIDDEN]:
+      'Caller has not completed their profile, or a guest without this camera.',
+    [ErrorCode.NOT_FOUND]:
+      'No camera with that id in the caller space, or the space has no recorder.',
+    [ErrorCode.CONFLICT]: 'The camera is disabled.',
+    [ErrorCode.VALIDATION_ERROR]:
+      '`day` is missing or is not a real YYYY-MM-DD date, or the stored channel or recorder URL is unusable.',
+    [ErrorCode.UPSTREAM_ERROR]: 'The recorder refused or garbled the search.',
+    [ErrorCode.UPSTREAM_TIMEOUT]: 'The recorder did not answer in time.',
+  })
+  recordings(
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Query() query: RecordingsQueryDto,
+  ): Promise<Either<RecordingsDto>> {
+    return this.recordingsService.list(user.spaceId, id, query.day);
+  }
+
+  @HttpCode(HttpStatus.CREATED)
+  @UseGuards(CameraAccessGuard)
+  @Post(':id/playback')
+  @ApiOperation({
+    summary: 'Start playing recorded footage',
+    description:
+      'Opens a playback session: a media-server path that pulls the recording from ' +
+      '`at` at `scale` times real time and repackages it as HLS. Authorized exactly ' +
+      'like live: the playlist and every segment carry the caller bearer token, and ' +
+      'only the session owner passes. A caller has one session at a time; ' +
+      'creating one ends the previous, which is how seek and speed changes work. ' +
+      'Idle sessions are removed after 90 s, and `DELETE /playback/:sessionId` ends ' +
+      'one early. `at` must fall inside recorded footage. The granted `scale` may be lower than requested: sessions in a space share a playback budget because of recorder and uplink limits (1x is always granted). Off by default: without ' +
+      '`MEDIAMTX_ENABLED` this answers `CONFLICT`.',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'Camera id. Resolved inside the caller space only.',
+  })
+  @ApiBody({ type: CreatePlaybackDto })
+  @ApiCreatedResponse({
+    type: PlaybackSessionDto,
+    description: 'The session and where to play it.',
+  })
+  @ApiFailures({
+    [ErrorCode.UNAUTHORIZED]: 'Missing or invalid bearer token.',
+    [ErrorCode.FORBIDDEN]:
+      'Caller has not completed their profile, or a guest without this camera.',
+    [ErrorCode.NOT_FOUND]:
+      'No camera with that id in the caller space, or the space has no recorder.',
+    [ErrorCode.NO_RECORDING]:
+      'Nothing is recorded at `at` (a gap, or past retention).',
+    [ErrorCode.CONFLICT]:
+      'The camera is disabled, or streaming is not configured on this deployment.',
+    [ErrorCode.VALIDATION_ERROR]:
+      '`at` is not an ISO instant with an offset, `scale` is not one of 1, 2, 3, 4, 8, 16, or the stored channel or recorder URL is unusable.',
+    [ErrorCode.UPSTREAM_ERROR]:
+      'The recorder or the media server refused the request.',
+    [ErrorCode.UPSTREAM_TIMEOUT]:
+      'The recorder or the media server did not answer in time.',
+  })
+  playback(
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Body() body: CreatePlaybackDto,
+  ): Promise<Either<PlaybackSessionDto>> {
+    return this.playbackService.create(
+      user.spaceId,
+      user.sub,
+      id,
+      new Date(body.at),
+      body.scale,
+    );
   }
 
   @HttpCode(HttpStatus.CREATED)

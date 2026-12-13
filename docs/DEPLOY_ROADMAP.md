@@ -140,6 +140,8 @@ Detail in [section 2](#2-conflicts-with-face-api-on-the-shared-host).
       `52.86.65.164`** first. Then set `DVR_RTSP_PORT=18554`.
 - [ ] HLS behind nginx with TLS. `hlsAllowOrigins` = the front-end origin.
 - [ ] `MEDIAMTX_ENABLED=true`. Check bandwidth with one viewer.
+- [ ] GitHub var `PLAYBACK_SCALE_BUDGET=5`. Recordings playback at Nx pulls ~N × 1–1.5 Mbit/s
+      through the home uplink (~6–8 Mbit/s to us-east-1); the default 16 fits the LAN only.
 
 ### Phase 7: Scheduled jobs and operations
 

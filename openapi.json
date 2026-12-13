@@ -5014,6 +5014,429 @@
         ]
       }
     },
+    "/api/v1/cameras/{id}/recordings": {
+      "get": {
+        "description": "What the recorder holds for the camera on `day`, as merged segments clipped to the day, plus this space alerts for the camera on that day as markers. `day` is a calendar day in the recorder time zone (`Dvr.timezone`, echoed as `timezone`), and every instant in the answer is UTC. Recorded footage is the recorder main track only.",
+        "operationId": "CamerasController_recordings_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Camera id. Resolved inside the caller space only.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "day",
+            "required": true,
+            "in": "query",
+            "description": "Calendar day, interpreted in the recorder time zone (`Dvr.timezone`), not in UTC and not in the caller zone.",
+            "schema": {
+              "example": "2026-12-12",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Segments and alert markers of the day.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR` — `day` is missing or is not a real YYYY-MM-DD date, or the stored channel or recorder URL is unusable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "VALIDATION_ERROR"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHORIZED` — Missing or invalid bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "UNAUTHORIZED"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` — Caller has not completed their profile, or a guest without this camera.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "FORBIDDEN"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — No camera with that id in the caller space, or the space has no recorder.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_FOUND"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`CONFLICT` — The camera is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "CONFLICT"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`UPSTREAM_ERROR` — The recorder refused or garbled the search.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "UPSTREAM_ERROR"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`UPSTREAM_TIMEOUT` — The recorder did not answer in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "UPSTREAM_TIMEOUT"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "summary": "List the recorded footage of a camera for one day",
+        "tags": [
+          "cameras"
+        ]
+      }
+    },
+    "/api/v1/cameras/{id}/playback": {
+      "post": {
+        "description": "Opens a playback session: a media-server path that pulls the recording from `at` at `scale` times real time and repackages it as HLS. Authorized exactly like live: the playlist and every segment carry the caller bearer token, and only the session owner passes. A caller has one session at a time; creating one ends the previous, which is how seek and speed changes work. Idle sessions are removed after 90 s, and `DELETE /playback/:sessionId` ends one early. `at` must fall inside recorded footage. The granted `scale` may be lower than requested: sessions in a space share a playback budget because of recorder and uplink limits (1x is always granted). Off by default: without `MEDIAMTX_ENABLED` this answers `CONFLICT`.",
+        "operationId": "CamerasController_playback_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Camera id. Resolved inside the caller space only.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePlaybackDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The session and where to play it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackSessionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR` — `at` is not an ISO instant with an offset, `scale` is not one of 1, 2, 3, 4, 8, 16, or the stored channel or recorder URL is unusable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "VALIDATION_ERROR"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHORIZED` — Missing or invalid bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "UNAUTHORIZED"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` — Caller has not completed their profile, or a guest without this camera.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "FORBIDDEN"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — No camera with that id in the caller space, or the space has no recorder.<br>`NO_RECORDING` — Nothing is recorded at `at` (a gap, or past retention).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_FOUND",
+                            "NO_RECORDING"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`CONFLICT` — The camera is disabled, or streaming is not configured on this deployment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "CONFLICT"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`UPSTREAM_ERROR` — The recorder or the media server refused the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "UPSTREAM_ERROR"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`UPSTREAM_TIMEOUT` — The recorder or the media server did not answer in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "UPSTREAM_TIMEOUT"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start playing recorded footage",
+        "tags": [
+          "cameras"
+        ]
+      }
+    },
     "/api/v1/cameras/{id}/snapshots": {
       "post": {
         "description": "Pulls a frame from the recorder immediately instead of waiting for the next poll, stores it, and answers its metadata including the authenticated URL to read the bytes from `GET /snapshots/{id}`. Runs no detection — use `POST /cameras/{id}/analyze` for that.",
@@ -5552,6 +5975,80 @@
           {}
         ],
         "summary": "Authorize one media-server request",
+        "tags": [
+          "streaming"
+        ]
+      }
+    },
+    "/api/v1/playback/{sessionId}": {
+      "delete": {
+        "description": "Removes the media-server path of a session the caller started. Idempotent: an unknown id, an already-stopped one and another user's all answer 204, so the route discloses nothing about which sessions exist. Sessions also expire on their own after 90 s without a playlist request.",
+        "operationId": "PlaybackController_remove_v1",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "description": "The `sessionId` returned by `POST /cameras/:id/playback`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Stopped, or there was nothing to stop. Empty body."
+          },
+          "401": {
+            "description": "`UNAUTHORIZED` — Missing or invalid bearer token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "UNAUTHORIZED"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` — Caller has not completed their profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorDto"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "FORBIDDEN"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stop a playback session",
         "tags": [
           "streaming"
         ]
@@ -7362,6 +7859,7 @@
               "FORBIDDEN",
               "NOT_FOUND",
               "CONFLICT",
+              "NO_RECORDING",
               "UPSTREAM_ERROR",
               "UPSTREAM_TIMEOUT",
               "UPSTREAM_THROTTLED",
@@ -8605,6 +9103,148 @@
         "required": [
           "protocol",
           "url"
+        ]
+      },
+      "RecordedSegmentDto": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "example": "2026-12-12T13:50:00.000Z"
+          },
+          "end": {
+            "type": "string",
+            "example": "2026-12-12T15:50:00.000Z"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ]
+      },
+      "RecordingMarkerDto": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "description": "The alert event id."
+          },
+          "at": {
+            "type": "string",
+            "example": "2026-12-12T14:03:21.000Z",
+            "description": "When the event was detected."
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "intruder",
+              "suspicious"
+            ]
+          }
+        },
+        "required": [
+          "eventId",
+          "at",
+          "level"
+        ]
+      },
+      "RecordingsDto": {
+        "type": "object",
+        "properties": {
+          "timezone": {
+            "type": "string",
+            "example": "America/Montevideo",
+            "description": "The recorder zone the requested day was cut in."
+          },
+          "segments": {
+            "description": "Recorded footage inside the day, clipped to its bounds, sorted, with adjacent or overlapping blocks merged.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordedSegmentDto"
+            }
+          },
+          "markers": {
+            "description": "This space alerts for the camera that fall inside the day.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordingMarkerDto"
+            }
+          }
+        },
+        "required": [
+          "timezone",
+          "segments",
+          "markers"
+        ]
+      },
+      "CreatePlaybackDto": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "example": "2026-12-12T14:03:21.000Z",
+            "description": "Where to start, as an instant (include the offset or `Z`). It must fall inside a recorded segment, else `NO_RECORDING`."
+          },
+          "scale": {
+            "type": "number",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              8,
+              16
+            ],
+            "example": 1,
+            "description": "Speed multiplier the recorder streams at."
+          }
+        },
+        "required": [
+          "at",
+          "scale"
+        ]
+      },
+      "PlaybackSessionDto": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Pass to `DELETE /playback/:sessionId` to stop."
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "hls"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "example": "http://127.0.0.1:8888/pb-6f1c.../index.m3u8",
+            "description": "The HLS playlist. Every request for it and its segments must carry the caller bearer token, exactly as for the live url."
+          },
+          "startedAt": {
+            "type": "string",
+            "example": "2026-12-12T14:03:21.000Z"
+          },
+          "scale": {
+            "type": "number",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              8,
+              16
+            ],
+            "description": "The effective scale, which may be lower than requested: the space has a total playback budget (`PLAYBACK_SCALE_BUDGET`) shared by its sessions, because the recorder and the owner uplink cap the total. 1x is always granted. Compare it with what you asked for."
+          }
+        },
+        "required": [
+          "sessionId",
+          "protocol",
+          "url",
+          "startedAt",
+          "scale"
         ]
       },
       "SnapshotDto": {

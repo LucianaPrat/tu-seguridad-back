@@ -359,6 +359,9 @@ export const envValidationSchema = Joi.object({
     .uri()
     .default('http://127.0.0.1:8888'),
   [EnvNames.MEDIAMTX_TIMEOUT_MS]: Joi.number().default(5000),
+  // Total playback speed, summed over a space's sessions: N x scale moves
+  // about N x 1-1.5 Mbps from the recorder.
+  [EnvNames.PLAYBACK_SCALE_BUDGET]: Joi.number().integer().min(1).default(16),
 
   // Mail is opt-in: unset means credentials are only logged, exactly as before a
   // transport existed. Defaults describe the local mailpit container, so a

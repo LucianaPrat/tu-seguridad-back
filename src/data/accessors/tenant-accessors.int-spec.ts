@@ -466,6 +466,38 @@ describe('tenant-scoped accessors (int)', () => {
     ).resolves.toBeNull();
   });
 
+  it('lists a camera markers inside the half-open range, oldest first, never crossing spaces', async () => {
+    const tenantA = await createTenant('markers-alpha');
+    const tenantB = await createTenant('markers-bravo');
+    const at = (iso: string, alertType: 'intruder' | 'suspicious') =>
+      alertEventAccessor.create(tenantA.space.id, {
+        cameraId: tenantA.camera.id,
+        cameraLabelSnapshot: 'cam',
+        alertType,
+        detectedAt: new Date(iso),
+      });
+    const late = await at('2026-08-01T12:00:00.000Z', 'suspicious');
+    const early = await at('2026-08-01T03:00:00.000Z', 'intruder');
+    await at('2026-08-01T02:59:59.000Z', 'intruder'); // before the range
+    await at('2026-08-02T03:00:00.000Z', 'intruder'); // `to` is exclusive
+    await alertEventAccessor.create(tenantB.space.id, {
+      cameraId: tenantB.camera.id,
+      cameraLabelSnapshot: 'other',
+      alertType: 'intruder',
+      detectedAt: new Date('2026-08-01T05:00:00.000Z'),
+    });
+
+    const markers = await alertEventAccessor.listMarkers(
+      tenantA.space.id,
+      tenantA.camera.id,
+      new Date('2026-08-01T03:00:00.000Z'),
+      new Date('2026-08-02T03:00:00.000Z'),
+    );
+
+    expect(markers.map((marker) => marker.id)).toEqual([early?.id, late?.id]);
+    expect(markers[0]).toMatchObject({ alertType: 'intruder' });
+  });
+
   it('pages history by keyset without skipping or repeating events that share an instant', async () => {
     const tenant = await createTenant('history');
     // One detection frame writes an event per entered area, all with the same
