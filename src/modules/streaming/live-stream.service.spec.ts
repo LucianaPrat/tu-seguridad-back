@@ -35,6 +35,7 @@ describe('LiveStreamService', () => {
   let dvrClient: { streamUrl: jest.Mock };
   let publisher: { publish: jest.Mock; unpublish: jest.Mock };
   let jwtService: { verify: jest.Mock };
+  let playbackService: { resolve: jest.Mock };
   let configService: { get: jest.Mock };
   let service: LiveStreamService;
 
@@ -69,6 +70,7 @@ describe('LiveStreamService', () => {
     memberActivityAccessor = {
       recordWatch: jest.fn().mockResolvedValue(undefined),
     };
+    playbackService = { resolve: jest.fn() };
     jwtService = { verify: jest.fn().mockReturnValue(claims) };
     configService = { get: jest.fn().mockReturnValue('jwt-secret') };
     service = new LiveStreamService(
@@ -80,6 +82,7 @@ describe('LiveStreamService', () => {
       configService as never,
       spaceMemberAccessor as never,
       memberActivityAccessor as never,
+      playbackService as never,
     );
   });
 
@@ -194,6 +197,68 @@ describe('LiveStreamService', () => {
         'space-uuid',
         'camera-uuid',
       );
+    });
+
+    describe('playback paths', () => {
+      const pb = { ...request, path: 'pb-session-1' };
+      const session = {
+        spaceId: 'space-uuid',
+        cameraId: 'camera-uuid',
+        userId: claims.sub,
+      };
+
+      it('admits the owner and checks the session camera, not the path', async () => {
+        playbackService.resolve.mockReturnValue(session);
+
+        const result = await service.authorize(pb);
+
+        expect(result).toEqual(buildData({ authorized: true }));
+        expect(playbackService.resolve).toHaveBeenCalledWith('pb-session-1');
+        expect(cameraAccessor.findById).toHaveBeenCalledWith(
+          'space-uuid',
+          'camera-uuid',
+        );
+        expect(memberActivityAccessor.recordWatch).toHaveBeenCalledWith(
+          'space-uuid',
+          claims.sub,
+          'camera-uuid',
+          expect.any(Date),
+        );
+      });
+
+      it('refuses an unknown or expired session', async () => {
+        playbackService.resolve.mockReturnValue(undefined);
+
+        const result = await service.authorize(pb);
+
+        expect(result).toMatchObject({ ok: false, code: ErrorCode.FORBIDDEN });
+        expect(cameraAccessor.findById).not.toHaveBeenCalled();
+      });
+
+      it('refuses a valid token from another space', async () => {
+        playbackService.resolve.mockReturnValue({
+          ...session,
+          spaceId: 'other-space',
+        });
+
+        const result = await service.authorize(pb);
+
+        expect(result).toMatchObject({ ok: false, code: ErrorCode.FORBIDDEN });
+      });
+
+      it('refuses another member of the same space', async () => {
+        playbackService.resolve.mockReturnValue({ ...session, userId: 999 });
+
+        const result = await service.authorize(pb);
+
+        expect(result).toMatchObject({ ok: false, code: ErrorCode.FORBIDDEN });
+      });
+
+      it('leaves live paths off the session map', async () => {
+        await service.authorize(request);
+
+        expect(playbackService.resolve).not.toHaveBeenCalled();
+      });
     });
 
     it('records one watch minute per user and camera, however many segments', async () => {

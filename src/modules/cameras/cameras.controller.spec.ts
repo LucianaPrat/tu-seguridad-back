@@ -20,6 +20,8 @@ describe('CamerasController', () => {
     analyze: jest.Mock;
   };
   let liveStreamService: { start: jest.Mock };
+  let recordingsService: { list: jest.Mock };
+  let playbackService: { create: jest.Mock };
   let controller: CamerasController;
 
   beforeEach(() => {
@@ -33,9 +35,13 @@ describe('CamerasController', () => {
       analyze: jest.fn(),
     };
     liveStreamService = { start: jest.fn() };
+    recordingsService = { list: jest.fn() };
+    playbackService = { create: jest.fn() };
     controller = new CamerasController(
       camerasService as never,
       liveStreamService as never,
+      recordingsService as never,
+      playbackService as never,
     );
   });
 
@@ -87,6 +93,29 @@ describe('CamerasController', () => {
     expect(camerasService.getStatus).toHaveBeenCalledWith(
       'space-uuid',
       'camera-uuid',
+    );
+  });
+
+  it('delegates recordings with the caller space and the day', async () => {
+    await controller.recordings(user, 'camera-uuid', { day: '2026-12-12' });
+    expect(recordingsService.list).toHaveBeenCalledWith(
+      'space-uuid',
+      'camera-uuid',
+      '2026-12-12',
+    );
+  });
+
+  it('delegates playback with the caller, a parsed instant and the scale', async () => {
+    await controller.playback(user, 'camera-uuid', {
+      at: '2026-12-12T14:03:21Z',
+      scale: 4,
+    });
+    expect(playbackService.create).toHaveBeenCalledWith(
+      'space-uuid',
+      1,
+      'camera-uuid',
+      new Date('2026-12-12T14:03:21Z'),
+      4,
     );
   });
 
