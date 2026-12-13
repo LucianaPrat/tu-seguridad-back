@@ -5,7 +5,7 @@
 # Dev counterpart and full rationale: docker/mediamtx.yml,
 # docs/DEPLOY_ROADMAP.md (phase 6, sections 5 and 7).
 #
-#   DVR :554 --(router WAN port)--> MediaMTX --HLS 127.0.0.1:8888--> nginx /hls/
+#   DVR :554 --(router WAN port)--> MediaMTX --HLS 127.0.0.1:8890--> nginx /hls/
 #     --> CloudFront /hls/* --> browser
 ###############################################################################
 
@@ -27,7 +27,7 @@ authHTTPExclude:
 
 # HLS: loopback only, nginx exposes it under /hls/ with TLS.
 hls: yes
-hlsAddress: 127.0.0.1:8888
+hlsAddress: 127.0.0.1:8890
 hlsVariant: fmp4
 # Recordings playback at 8x/16x outruns the default 7-segment window and hls.js
 # jumps to the live edge. 300 segments keep ~37 s of wall-clock slack at 8x.

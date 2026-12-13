@@ -516,7 +516,7 @@ Also pull the tunnel down while (3) runs and confirm the backend reconnects once
 - `client_max_body_size` at least 3M when assistant audio is on (`ASSISTANT_AUDIO_MAX_BYTES` is
   2 MB).
 - `trust proxy 'loopback'` in `main.ts` already fits nginx on the same host.
-- Security group: 80/443 only. Never expose 3001, 8888 or 9997 directly.
+- Security group: 80/443 only. Never expose 3001, 8890 or 9997 directly.
 
 ## 5. MediaMTX (live view, optional)
 
@@ -598,7 +598,7 @@ API share the site.
    `ASSISTANT_TIMEOUT_MS=30000` on the LLM gateway, which turns into a 504 right at the edge.
    Raise the timeout to 60 s on the `/api/*` behavior.
 5. **Live view (phase 6).** HLS is served by MediaMTX, not by Nest. It needs its own behavior,
-   for example `/hls/*` to nginx and then MediaMTX `:8888`, and `hlsAllowOrigins` set to the
+   for example `/hls/*` to nginx and then MediaMTX `:8890`, and `hlsAllowOrigins` set to the
    front-end origin.
 
 ### Certificates and DNS
