@@ -144,8 +144,8 @@ Detail in [section 2](#2-conflicts-with-face-api-on-the-shared-host).
       through the home uplink (~6–8 Mbit/s to us-east-1); the default 16 fits the LAN only.
 - [x] `DVR_RTSP_PORT` and `MEDIAMTX_*` forwarded by `deploy.yml` (before, they were only in a
       hand-edited `.env` that each deploy overwrote).
-- [ ] Copy `deploy/mediamtx.yml` to the EC2 and restart MediaMTX after a change: no deploy hook
-      ships it (`hlsSegmentCount: 300` is needed for 8x/16x playback).
+- [x] `after_install.sh` copies `deploy/mediamtx.yml` over `~/apps/mediamtx/mediamtx.yml` when it
+      differs (previous kept as `.prev`); MediaMTX hot-reloads it. Edit the repo file, not the EC2.
 
 ### Phase 7: Scheduled jobs and operations
 
