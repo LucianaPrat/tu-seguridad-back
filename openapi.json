@@ -5262,7 +5262,7 @@
             }
           },
           "400": {
-            "description": "`VALIDATION_ERROR` — `at` is not an ISO instant with an offset, `scale` is not one of 1, 2, 3, 4, 8, or the stored channel or recorder URL is unusable.",
+            "description": "`VALIDATION_ERROR` — `at` is not an ISO instant with an offset, `scale` is not one of 1, 2, 3, 4, 8, 16, or the stored channel or recorder URL is unusable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9192,7 +9192,8 @@
               2,
               3,
               4,
-              8
+              8,
+              16
             ],
             "example": 1,
             "description": "Speed multiplier the recorder streams at."
@@ -9232,7 +9233,8 @@
               2,
               3,
               4,
-              8
+              8,
+              16
             ]
           }
         },

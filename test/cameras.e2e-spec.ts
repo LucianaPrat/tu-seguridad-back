@@ -558,14 +558,14 @@ describe('DVR, cameras and snapshots (e2e)', () => {
       expect(ctx.fakeStreamPublisher.published).toEqual([]);
     });
 
-    it('rejects a scale outside 1, 2, 3, 4, 8 and an offset-less time', async () => {
+    it('rejects a scale outside 1, 2, 3, 4, 8, 16 and an offset-less time', async () => {
       const camera = await firstCamera();
 
       expect(
         (
           await startPlayback(camera.id, {
             at: '2026-12-12T14:00:00Z',
-            scale: 16,
+            scale: 5,
           })
         ).status,
       ).toBe(400);

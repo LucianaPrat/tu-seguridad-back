@@ -2,10 +2,12 @@ import { ApiProperty } from '@nestjs/swagger';
 import { IsIn, IsISO8601, Matches } from 'class-validator';
 
 /**
- * 16x works at the recorder but costs ~21 Mbps and 400 decoded frames/s in a
- * browser, so it is not offered (plans/10.recordings.md).
+ * The recorder honours RTSP `Scale` up to 16x, but its playback budget is
+ * shared by every session: with one other playback running it answers
+ * `453 Not Enough Bandwidth` to 8x and 16x (measured 2026-12-13). MediaMTX
+ * then retries forever, so the client steps down when no frame arrives.
  */
-export const PLAYBACK_SCALES = [1, 2, 3, 4, 8] as const;
+export const PLAYBACK_SCALES = [1, 2, 3, 4, 8, 16] as const;
 
 export class CreatePlaybackDto {
   @ApiProperty({

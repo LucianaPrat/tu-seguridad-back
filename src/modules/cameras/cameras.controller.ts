@@ -321,7 +321,7 @@ export class CamerasController {
     [ErrorCode.CONFLICT]:
       'The camera is disabled, or streaming is not configured on this deployment.',
     [ErrorCode.VALIDATION_ERROR]:
-      '`at` is not an ISO instant with an offset, `scale` is not one of 1, 2, 3, 4, 8, or the stored channel or recorder URL is unusable.',
+      '`at` is not an ISO instant with an offset, `scale` is not one of 1, 2, 3, 4, 8, 16, or the stored channel or recorder URL is unusable.',
     [ErrorCode.UPSTREAM_ERROR]:
       'The recorder or the media server refused the request.',
     [ErrorCode.UPSTREAM_TIMEOUT]:
