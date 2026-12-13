@@ -47,6 +47,25 @@ describe('MediaMtxStreamPublisherService', () => {
     );
   });
 
+  it('adds rtspScale as a string and tcp transport only when asked', async () => {
+    await service.publish('pb-1', SOURCE, {
+      rtspScale: 4,
+      rtspTransport: 'tcp',
+    });
+
+    expect(httpService.post).toHaveBeenCalledWith(
+      'http://127.0.0.1:9997/v3/config/paths/replace/pb-1',
+      {
+        source: SOURCE,
+        sourceOnDemand: true,
+        sourceOnDemandCloseAfter: '10s',
+        rtspScale: '4',
+        rtspTransport: 'tcp',
+      },
+      { timeout: 5000 },
+    );
+  });
+
   // `add` fails on an existing path, and the second viewer of a camera is the
   // normal case rather than an error.
   it('uses replace so a second viewer is not a conflict', async () => {

@@ -5,7 +5,11 @@ import { firstValueFrom } from 'rxjs';
 import { EnvNames } from '../../cross/common/constants';
 import { buildData, Either } from '../../cross/errors/either';
 import { mapUpstreamError } from '../../cross/errors/upstream-error';
-import { LiveStream, StreamPublisherPort } from './stream-publisher.port';
+import {
+  LiveStream,
+  PublishOptions,
+  StreamPublisherPort,
+} from './stream-publisher.port';
 
 /**
  * The upstream is pulled only while somebody is watching. MediaMTX does that
@@ -39,6 +43,7 @@ export class MediaMtxStreamPublisherService extends StreamPublisherPort {
   async publish(
     pathName: string,
     sourceUrl: string,
+    options?: PublishOptions,
   ): Promise<Either<LiveStream>> {
     const apiUrl = this.configService.get<string>(EnvNames.MEDIAMTX_API_URL);
     // Joi's `.uri()` accepts a trailing slash, and one would give the browser
@@ -56,6 +61,14 @@ export class MediaMtxStreamPublisherService extends StreamPublisherPort {
             source: sourceUrl,
             sourceOnDemand: true,
             sourceOnDemandCloseAfter: CLOSE_AFTER,
+            // Spread only when asked for: a live path must keep the exact body
+            // it always had. `rtspScale` is a string in MediaMTX's schema.
+            ...(options?.rtspScale !== undefined && {
+              rtspScale: String(options.rtspScale),
+            }),
+            ...(options?.rtspTransport && {
+              rtspTransport: options.rtspTransport,
+            }),
           },
           {
             timeout: this.configService.get<number>(

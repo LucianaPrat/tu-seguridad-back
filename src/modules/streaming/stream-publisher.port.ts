@@ -11,6 +11,22 @@ export interface LiveStream {
 }
 
 /**
+ * Source-side knobs a path can ask for beyond the URL. Only what recorded
+ * playback needs, and sent to the media server only when present, so a live
+ * path's configuration stays byte-for-byte what it was.
+ */
+export interface PublishOptions {
+  /**
+   * RTSP `Scale` header: how many times faster than real time the recorder
+   * streams. Honoured by the recorder (measured 1x-16x) and passed through by
+   * MediaMTX `rtspScale`, which takes it as a string.
+   */
+  rtspScale?: number;
+  /** Interleave RTP over the RTSP TCP connection; UDP loses frames at 8x. */
+  rtspTransport?: 'tcp';
+}
+
+/**
  * The seam between the product and whatever restreams the recorder.
  *
  * Hand it a path name and an RTSP source, get back the URL a browser can play,
@@ -26,6 +42,7 @@ export abstract class StreamPublisherPort {
   abstract publish(
     pathName: string,
     sourceUrl: string,
+    options?: PublishOptions,
   ): Promise<Either<LiveStream>>;
 
   /**
