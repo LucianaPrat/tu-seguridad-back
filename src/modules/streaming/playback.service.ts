@@ -7,7 +7,7 @@ import { buildData, buildError, Either } from '../../cross/errors/either';
 import { CameraAccessorService } from '../../data/accessors/camera.accessor';
 import { DvrAccessorService } from '../../data/accessors/dvr.accessor';
 import { DvrClientPort } from '../dvr/dvr-client.port';
-import { PlaybackSessionDto } from './dto/playback.dto';
+import { PLAYBACK_SCALES, PlaybackSessionDto } from './dto/playback.dto';
 import { StreamPublisherPort } from './stream-publisher.port';
 
 /** Every playback path starts with this; live paths are bare camera ids. */
@@ -43,6 +43,10 @@ export interface PlaybackSession {
  * ponytail: in-memory map, single API process (PM2 runs one, per ops). Move
  * the sessions to the DB or Redis if the API is ever scaled out, otherwise a
  * session created on one process is unknown to the hook on another.
+ *
+ * ponytail: the budget is static per space, checked against this map. Live
+ * views also use the uplink and are not counted. Upgrade = measure the uplink
+ * or count live readers.
  *
  * Deliberately does not depend on `LiveStreamService`: the hook there depends
  * on this, so the reverse edge would be a cycle.
@@ -126,11 +130,26 @@ export class PlaybackService {
       return source;
     }
 
+    // Others only: creating this session replaces the caller's own. 1x is
+    // always granted, even over budget: at 1x the user at least sees footage.
+    const budget = this.configService.get<number>(
+      EnvNames.PLAYBACK_SCALE_BUDGET,
+      16,
+    );
+    const othersScale = [...this.sessions.values()]
+      .filter((s) => s.spaceId === spaceId && s.userId !== userId)
+      .reduce((sum, s) => sum + s.scale, 0);
+    const cap = Math.min(scale, budget - othersScale);
+    const effective = Math.max(
+      1,
+      ...PLAYBACK_SCALES.filter((allowed) => allowed <= cap),
+    );
+
     const sessionId = randomUUID();
     const published = await this.publisher.publish(
       `${PLAYBACK_PATH_PREFIX}${sessionId}`,
       source.data,
-      { rtspScale: scale, rtspTransport: 'tcp' },
+      { rtspScale: effective, rtspTransport: 'tcp' },
     );
     if (!published.ok) {
       return published;
@@ -143,7 +162,7 @@ export class PlaybackService {
       spaceId,
       cameraId: camera.id,
       userId,
-      scale,
+      scale: effective,
       lastSeenAt: Date.now(),
     });
 
@@ -152,7 +171,7 @@ export class PlaybackService {
       protocol: published.data.protocol,
       url: published.data.url,
       startedAt: at.toISOString(),
-      scale,
+      scale: effective,
     });
   }
 

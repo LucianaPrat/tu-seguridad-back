@@ -10,6 +10,7 @@ describe('PlaybackService', () => {
   let dvrClient: { searchRecordings: jest.Mock; playbackUrl: jest.Mock };
   let publisher: { publish: jest.Mock; unpublish: jest.Mock };
   let enabled: boolean;
+  let budget: number | undefined;
   let service: PlaybackService;
 
   const create = (userId = 1, at = AT, scale = 4) =>
@@ -17,6 +18,7 @@ describe('PlaybackService', () => {
 
   beforeEach(() => {
     enabled = true;
+    budget = undefined;
     cameraAccessor = {
       findById: jest
         .fn()
@@ -58,8 +60,12 @@ describe('PlaybackService', () => {
       dvrClient as never,
       publisher,
       {
-        get: (name: string) =>
-          name === EnvNames.MEDIAMTX_ENABLED ? enabled : undefined,
+        get: (name: string, fallback?: unknown) =>
+          name === EnvNames.MEDIAMTX_ENABLED
+            ? enabled
+            : name === EnvNames.PLAYBACK_SCALE_BUDGET
+              ? (budget ?? fallback)
+              : undefined,
       } as never,
     );
   });
@@ -175,6 +181,49 @@ describe('PlaybackService', () => {
 
     expect(publisher.unpublish).not.toHaveBeenCalled();
     expect(service.resolve(`pb-${first.data.sessionId}`)).toBeDefined();
+  });
+
+  describe('scale budget', () => {
+    const granted = async (userId: number, scale: number) => {
+      const r = await create(userId, AT, scale);
+      if (!r.ok) throw new Error('setup');
+      return r.data.scale;
+    };
+
+    it('grants the request when alone', async () => {
+      expect(await granted(1, 16)).toBe(16);
+    });
+
+    it('gives a 16x request 8 when another user holds 8x', async () => {
+      await granted(2, 8);
+      expect(await granted(1, 16)).toBe(8);
+    });
+
+    it('rounds down to an allowed scale under a small budget', async () => {
+      budget = 5;
+      expect(await granted(1, 16)).toBe(4);
+    });
+
+    it('still grants 1x when the budget is exhausted', async () => {
+      budget = 4;
+      await granted(2, 4);
+      expect(await granted(1, 16)).toBe(1);
+    });
+
+    it('does not count the caller own previous session', async () => {
+      await granted(1, 16);
+      expect(await granted(1, 16)).toBe(16);
+    });
+
+    it('publishes the effective scale', async () => {
+      await granted(2, 8);
+      await granted(1, 16);
+      expect(publisher.publish).toHaveBeenLastCalledWith(
+        expect.any(String),
+        'rtsp://pb-source',
+        { rtspScale: 8, rtspTransport: 'tcp' },
+      );
+    });
   });
 
   describe('delete', () => {

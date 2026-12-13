@@ -298,7 +298,7 @@ export class CamerasController {
       'only the session owner passes. A caller has one session at a time; ' +
       'creating one ends the previous, which is how seek and speed changes work. ' +
       'Idle sessions are removed after 90 s, and `DELETE /playback/:sessionId` ends ' +
-      'one early. `at` must fall inside recorded footage. Off by default: without ' +
+      'one early. `at` must fall inside recorded footage. The granted `scale` may be lower than requested: sessions in a space share a playback budget because of recorder and uplink limits (1x is always granted). Off by default: without ' +
       '`MEDIAMTX_ENABLED` this answers `CONFLICT`.',
   })
   @ApiParam({

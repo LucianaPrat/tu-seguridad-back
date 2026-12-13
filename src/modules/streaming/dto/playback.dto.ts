@@ -52,6 +52,13 @@ export class PlaybackSessionDto {
   @ApiProperty({ example: '2026-12-12T14:03:21.000Z' })
   startedAt!: string;
 
-  @ApiProperty({ enum: PLAYBACK_SCALES })
+  @ApiProperty({
+    enum: PLAYBACK_SCALES,
+    description:
+      'The effective scale, which may be lower than requested: the space has ' +
+      'a total playback budget (`PLAYBACK_SCALE_BUDGET`) shared by its ' +
+      'sessions, because the recorder and the owner uplink cap the total. ' +
+      '1x is always granted. Compare it with what you asked for.',
+  })
   scale!: number;
 }
