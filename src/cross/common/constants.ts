@@ -138,6 +138,8 @@ export enum ErrorCode {
   FORBIDDEN = 'FORBIDDEN',
   NOT_FOUND = 'NOT_FOUND',
   CONFLICT = 'CONFLICT',
+  /** Distinct from NOT_FOUND so a player can say "nothing recorded here" rather than "no such camera". */
+  NO_RECORDING = 'NO_RECORDING',
   UPSTREAM_ERROR = 'UPSTREAM_ERROR',
   UPSTREAM_TIMEOUT = 'UPSTREAM_TIMEOUT',
   UPSTREAM_THROTTLED = 'UPSTREAM_THROTTLED',
@@ -151,6 +153,7 @@ export const ERROR_CODE_HTTP_STATUS: Record<ErrorCode, number> = {
   [ErrorCode.FORBIDDEN]: 403,
   [ErrorCode.NOT_FOUND]: 404,
   [ErrorCode.CONFLICT]: 409,
+  [ErrorCode.NO_RECORDING]: 404,
   [ErrorCode.UPSTREAM_ERROR]: 502,
   [ErrorCode.UPSTREAM_TIMEOUT]: 504,
   // Not 429: nothing this caller did was rate limited, the upstream we depend
