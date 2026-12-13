@@ -144,8 +144,8 @@ Detail in [section 2](#2-conflicts-with-face-api-on-the-shared-host).
       through the home uplink (~6–8 Mbit/s to us-east-1); the default 16 fits the LAN only.
 - [x] `DVR_RTSP_PORT` and `MEDIAMTX_*` forwarded by `deploy.yml` (before, they were only in a
       hand-edited `.env` that each deploy overwrote).
-- [ ] Copy `deploy/mediamtx.yml` to the EC2 and restart MediaMTX after a change: no deploy hook
-      ships it (`hlsSegmentCount: 300` is needed for 8x/16x playback).
+- [x] `after_install.sh` copies `deploy/mediamtx.yml` over `~/apps/mediamtx/mediamtx.yml` when it
+      differs (previous kept as `.prev`); MediaMTX hot-reloads it. Edit the repo file, not the EC2.
 
 ### Phase 7: Scheduled jobs and operations
 
@@ -516,7 +516,7 @@ Also pull the tunnel down while (3) runs and confirm the backend reconnects once
 - `client_max_body_size` at least 3M when assistant audio is on (`ASSISTANT_AUDIO_MAX_BYTES` is
   2 MB).
 - `trust proxy 'loopback'` in `main.ts` already fits nginx on the same host.
-- Security group: 80/443 only. Never expose 3001, 8888 or 9997 directly.
+- Security group: 80/443 only. Never expose 3001, 8890 or 9997 directly.
 
 ## 5. MediaMTX (live view, optional)
 
@@ -598,7 +598,7 @@ API share the site.
    `ASSISTANT_TIMEOUT_MS=30000` on the LLM gateway, which turns into a 504 right at the edge.
    Raise the timeout to 60 s on the `/api/*` behavior.
 5. **Live view (phase 6).** HLS is served by MediaMTX, not by Nest. It needs its own behavior,
-   for example `/hls/*` to nginx and then MediaMTX `:8888`, and `hlsAllowOrigins` set to the
+   for example `/hls/*` to nginx and then MediaMTX `:8890`, and `hlsAllowOrigins` set to the
    front-end origin.
 
 ### Certificates and DNS
